@@ -366,11 +366,18 @@ export default function MatchFilterScreen() {
       try {
         const { data: { user } } = await supabase.auth.getUser()
         if (user) {
+          // availability is shared across sports, keep it on profiles
           await supabase.from('profiles').update({
-            sport: selectedSport.id,
-            skill_level: profileSkillLevel,
             availability: availabilityList,
           }).eq('id', user.id)
+
+          // sport + level are per-sport: upsert one row per sport
+          await supabase.from('profile_sports').upsert({
+            user_id: user.id,
+            sport: selectedSport.id,
+            skill_level: profileSkillLevel,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'user_id,sport' })
         }
       } catch {
         // fail silently
