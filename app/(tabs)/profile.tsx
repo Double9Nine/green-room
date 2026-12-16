@@ -195,6 +195,7 @@ export default function ProfileScreen() {
 
   const [draftName, setDraftName] = useState("");
   const [draftSport, setDraftSport] = useState("tennis");
+  const [mySports, setMySports] = useState<{ sport: string; skill_level: string }[]>([]);
   const [draftSkill, setDraftSkill] = useState("");
   const [draftAvailability, setDraftAvailability] = useState<string[]>([]);
   const [draftNotifications, setDraftNotifications] =
@@ -235,8 +236,20 @@ export default function ProfileScreen() {
         }
       });
       void loadUserProfile().then(setProfile);
+      void loadMySports();
     }, [])
   );
+
+  const loadMySports = async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    const { data } = await supabase
+      .from('profile_sports')
+      .select('sport, skill_level')
+      .eq('user_id', user.id)
+      .order('updated_at', { ascending: false });
+    setMySports(data ?? []);
+  };
 
   const persist = async (patch: Partial<UserProfile>) => {
     if (!profile) return;
@@ -374,6 +387,20 @@ export default function ProfileScreen() {
 
   const closeModal = () => setActiveModal(null);
 
+  const openSportModal = (sportId?: string) => {
+    const row = mySports.find((s) => s.sport === sportId);
+    // "+ Add sport": default to the first sport the user doesn't have yet
+    const target =
+      sportId ??
+      PROFILE_SPORTS.find((p) => !mySports.some((s) => s.sport === p.id))?.id ??
+      profile?.sport ??
+      "tennis";
+    const levels = SKILL_LEVELS[target] ?? [];
+    setDraftSport(target);
+    setDraftSkill(row?.skill_level ?? levels[0] ?? "");
+    setActiveModal("sport");
+  };
+
   const skillOptions = useMemo(
     () => SKILL_LEVELS[draftSport] ?? SKILL_LEVELS.tennis,
     [draftSport]
@@ -388,8 +415,47 @@ export default function ProfileScreen() {
     const level = skillOptions.includes(draftSkill)
       ? draftSkill
       : (skillOptions[0] ?? "");
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase.from('profile_sports').upsert({
+          user_id: user.id,
+          sport: draftSport,
+          skill_level: level,
+          updated_at: new Date().toISOString(),
+        }, { onConflict: 'user_id,sport' });
+      }
+    } catch { }
+    // keep the player card / other screens in sync with the last edited sport
     await persist({ sport: draftSport, skillLevel: level });
+    await loadMySports();
     closeModal();
+  };
+
+  const deleteSport = (sportId: string) => {
+    if (mySports.length <= 1) {
+      Alert.alert("Keep at least one sport", "You need at least one sport on your profile.");
+      return;
+    }
+    Alert.alert("Remove sport", "Other players won't find you in this sport anymore.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        style: "destructive",
+        onPress: async () => {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (!user) return;
+          await supabase.from('profile_sports').delete()
+            .eq('user_id', user.id).eq('sport', sportId);
+          const remaining = mySports.filter((s) => s.sport !== sportId)[0];
+          if (profile?.sport === sportId && remaining) {
+            await persist({ sport: remaining.sport, skillLevel: remaining.skill_level });
+          }
+          await loadMySports();
+          closeModal();
+        },
+      },
+    ]);
   };
 
   const saveAvailability = async () => {
@@ -448,9 +514,12 @@ export default function ProfileScreen() {
 
   const sport = getSportMeta(profile.sport);
   const displayName = name.trim() || "Your name";
-  const heroMeta = profile.skillLevel.trim()
-    ? `${sport.emoji} ${profile.skillLevel}`
-    : `${sport.emoji} Add your skill level`;
+  const primary = mySports[0];
+  const heroSport = getSportMeta(primary?.sport ?? profile.sport);
+  const heroLevel = (primary?.skill_level ?? profile.skillLevel).trim();
+  const heroMeta = heroLevel
+    ? `${heroSport.emoji} ${heroLevel}`
+    : `${heroSport.emoji} Add your skill level`;
   const locationText = location.trim() || "Add your location";
 
   return (
@@ -470,61 +539,61 @@ export default function ProfileScreen() {
 
         <View style={styles.heroCard}>
           <View style={styles.heroCardRow}>
-          <View style={styles.heroAvatarColumn}>
-            <View style={styles.avatarWrap}>
-              <Pressable onPress={() => setShowPhotoModal(true)}>
-                <View style={styles.avatarRing}>
-                  {photo ? (
-                    <Image source={{ uri: photo }} style={styles.avatarImage} />
-                  ) : (
-                    <Ionicons name="person" size={40} color={ACCENT_DARK} />
-                  )}
-                </View>
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={styles.heroText}>
-            <Pressable onPress={() => openModal("name")}>
-              <Text style={styles.heroName}>{displayName}</Text>
-            </Pressable>
-
-            <View style={styles.locationRow}>
-              <Ionicons name="location-sharp" size={14} color={ACCENT_DARK} />
-              <Text style={styles.heroLocation} numberOfLines={2}>
-                {locationText}
-              </Text>
-            </View>
-
-            <Text style={styles.heroMeta}>{heroMeta}</Text>
-            {profile.gender ? (
-              <Text style={{
-                fontSize: 13,
-                color: '#64748b',
-                marginTop: 2,
-              }}>
-                {profile.gender === 'Male' ? '♂ Male' :
-                 profile.gender === 'Female' ? '♀ Female' :
-                 profile.gender}
-              </Text>
-            ) : null}
-
-            {profile.purpose ? (
-              <View style={styles.purposePill}>
-                <Text style={styles.purposePillText}>{profile.purpose}</Text>
-              </View>
-            ) : null}
-
-            {profile.tags.length > 0 ? (
-              <View style={styles.tagRow}>
-                {profile.tags.map((tag) => (
-                  <View key={tag} style={styles.tagPill}>
-                    <Text style={styles.tagPillText}>{tag}</Text>
+            <View style={styles.heroAvatarColumn}>
+              <View style={styles.avatarWrap}>
+                <Pressable onPress={() => setShowPhotoModal(true)}>
+                  <View style={styles.avatarRing}>
+                    {photo ? (
+                      <Image source={{ uri: photo }} style={styles.avatarImage} />
+                    ) : (
+                      <Ionicons name="person" size={40} color={ACCENT_DARK} />
+                    )}
                   </View>
-                ))}
+                </Pressable>
               </View>
-            ) : null}
-          </View>
+            </View>
+
+            <View style={styles.heroText}>
+              <Pressable onPress={() => openModal("name")}>
+                <Text style={styles.heroName}>{displayName}</Text>
+              </Pressable>
+
+              <View style={styles.locationRow}>
+                <Ionicons name="location-sharp" size={14} color={ACCENT_DARK} />
+                <Text style={styles.heroLocation} numberOfLines={2}>
+                  {locationText}
+                </Text>
+              </View>
+
+              <Text style={styles.heroMeta}>{heroMeta}</Text>
+              {profile.gender ? (
+                <Text style={{
+                  fontSize: 13,
+                  color: '#64748b',
+                  marginTop: 2,
+                }}>
+                  {profile.gender === 'Male' ? '♂ Male' :
+                    profile.gender === 'Female' ? '♀ Female' :
+                      profile.gender}
+                </Text>
+              ) : null}
+
+              {profile.purpose ? (
+                <View style={styles.purposePill}>
+                  <Text style={styles.purposePillText}>{profile.purpose}</Text>
+                </View>
+              ) : null}
+
+              {profile.tags.length > 0 ? (
+                <View style={styles.tagRow}>
+                  {profile.tags.map((tag) => (
+                    <View key={tag} style={styles.tagPill}>
+                      <Text style={styles.tagPillText}>{tag}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
           </View>
 
           <View style={styles.heroEditBtnWrap} pointerEvents="box-none">
@@ -551,29 +620,32 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        <Pressable
-          onPress={() => openModal("sport")}
-          style={{
-            backgroundColor: "#ffffff",
-            borderRadius: 20,
-            padding: 20,
-            marginBottom: 16,
-            borderWidth: 1,
-            borderColor: "#e2e8f0",
-            flexDirection: "row",
-            alignItems: "center",
-            shadowColor: "#0f172a",
-            shadowOffset: { width: 0, height: 6 },
-            shadowOpacity: 0.1,
-            shadowRadius: 16,
-            elevation: 4,
-          }}
-        >
-          <Text style={{ fontSize: 22, marginRight: 12 }}>🎾</Text>
-          <Text style={{ fontSize: 16, fontWeight: "700", color: "#0f172a" }}>
-            Edit Sports & Level
+        <View style={{ backgroundColor: "#ffffff", borderRadius: 20, padding: 20, marginBottom: 16, borderWidth: 1, borderColor: "#e2e8f0" }}>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: "#0f172a", marginBottom: 8 }}>
+            My Sports
           </Text>
-        </Pressable>
+          {mySports.map((s) => {
+            const meta = getSportMeta(s.sport);
+            return (
+              <Pressable
+                key={s.sport}
+                onPress={() => openSportModal(s.sport)}
+                style={{ flexDirection: "row", alignItems: "center", paddingVertical: 10 }}
+              >
+                <Text style={{ fontSize: 22, marginRight: 12 }}>{meta.emoji}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 15, fontWeight: "700", color: "#0f172a" }}>{meta.label}</Text>
+                  <Text style={{ fontSize: 13, color: "#64748b" }}>{s.skill_level}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#94a3b8" />
+              </Pressable>
+            );
+          })}
+          <Pressable onPress={() => openSportModal()} style={{ paddingVertical: 10 }}>
+            <Text style={{ fontSize: 15, fontWeight: "700", color: ACCENT_DARK }}>+ Add sport</Text>
+          </Pressable>
+        </View>
+
 
         <Pressable
           onPress={() => openModal("purpose")}
@@ -820,11 +892,14 @@ export default function ProfileScreen() {
               <Pressable
                 key={item.id}
                 onPress={() => {
-                  setDraftSport(item.id);
+                  const existing = mySports.find((s) => s.sport === item.id);
                   const levels = SKILL_LEVELS[item.id] ?? [];
-                  if (!levels.includes(draftSkill)) {
-                    setDraftSkill(levels[0] ?? "");
-                  }
+                  setDraftSport(item.id);
+                  setDraftSkill(
+                    existing && levels.includes(existing.skill_level)
+                      ? existing.skill_level
+                      : (levels[0] ?? "")
+                  );
                 }}
                 style={[styles.sportPill, selected && styles.sportPillOn]}
               >
@@ -858,6 +933,14 @@ export default function ProfileScreen() {
             ))}
           </Picker>
         </View>
+        {mySports.some((s) => s.sport === draftSport) ? (
+          <Pressable
+            onPress={() => deleteSport(draftSport)}
+            style={{ marginTop: 12, alignItems: "center", padding: 12 }}
+          >
+            <Text style={{ color: "#dc2626", fontWeight: "700" }}>Remove this sport</Text>
+          </Pressable>
+        ) : null}
         <ModalConfirm onPress={() => void saveSport()} />
       </SheetModal>
 
