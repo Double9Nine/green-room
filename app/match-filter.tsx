@@ -23,9 +23,9 @@ import {
   SKILL_LEVELS,
   SPORTS,
 } from "@/constants/skillLevels";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { mergeUserProfile } from "@/lib/profileStorage";
 import { supabase } from "@/lib/supabase";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const BG = "#f0fdf4";
 const WHITE = "#ffffff";
@@ -356,8 +356,6 @@ export default function MatchFilterScreen() {
         : skillLevel;
 
     void mergeUserProfile({
-      sport: selectedSport.id,
-      skillLevel: profileSkillLevel,
       availability: availabilityList,
     })
 

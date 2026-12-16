@@ -1,30 +1,30 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useAudioPlayer, useAudioRecorder, AudioModule, RecordingPresets } from "expo-audio";
+import { AudioModule, RecordingPresets, useAudioPlayer, useAudioRecorder } from "expo-audio";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-    Alert,
-    Animated,
-    Image,
-    KeyboardAvoidingView,
-    Linking,
-    Modal,
-    PanResponder,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    Vibration,
-    View,
+  Alert,
+  Animated,
+  Image,
+  KeyboardAvoidingView,
+  Linking,
+  Modal,
+  PanResponder,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  Vibration,
+  View,
 } from "react-native";
 import {
-    SafeAreaView,
-    useSafeAreaInsets,
+  SafeAreaView,
+  useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
 import { ChatVenueFinderModal } from "@/components/ChatVenueFinderModal";
@@ -495,11 +495,18 @@ export default function ChatConversationScreen() {
           .select('skill_level, name, location, purpose')
           .eq('id', otherUserId)
           .single()
+        
+        const { data: sportRow } = await supabase
+          .from('profile_sports')
+          .select('skill_level')
+          .eq('user_id', otherUserId)
+          .eq('sport', sportId)
+          .maybeSingle()
 
         if (profile) {
           // Update conversation with latest profile info
           await supabase.from('conversations').update({
-            player_skill: profile.skill_level ?? '',
+            player_skill: sportRow?.skill_level ?? profile.skill_level ?? '',
             player_name: profile.name ?? '',
             player_location: profile.location ?? '',
             player_purpose: profile.purpose ?? '',
@@ -639,6 +646,13 @@ export default function ChatConversationScreen() {
           .select('name, location, skill_level, purpose')
           .eq('id', user.id)
           .single()
+        
+        const { data: mySportRow } = await supabase
+          .from('profile_sports')
+          .select('skill_level')
+          .eq('user_id', user.id)
+          .eq('sport', sportId)
+          .maybeSingle()
 
         // Also create conversation for the other user
         try {
@@ -647,7 +661,7 @@ export default function ChatConversationScreen() {
             user_id: otherUserId,
             player_name: myProfile?.name ?? '',
             player_location: myProfile?.location ?? '',
-            player_skill: myProfile?.skill_level ?? '',
+            player_skill: mySportRow?.skill_level ?? myProfile?.skill_level ?? '',
             player_purpose: myProfile?.purpose ?? '',
             player_age: '',
             sport_emoji: sportEmoji,

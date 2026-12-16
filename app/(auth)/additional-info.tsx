@@ -48,6 +48,21 @@ export default function AdditionalInfoScreen() {
         console.log('upsert error:', upsertError)
       } else {
         console.log('upsert success!')
+        // new users: also create their first profile_sports row
+        if (profile.sport && profile.skillLevel) {
+          const { error: sportError } = await supabase
+            .from('profile_sports')
+            .upsert(
+              {
+                user_id: data.user.id,
+                sport: profile.sport,
+                skill_level: profile.skillLevel,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'user_id,sport' }
+            )
+          if (sportError) console.log('profile_sports error:', sportError)
+        }
       }
     } catch (_err) {
       console.log('saveToSupabase error:', _err)

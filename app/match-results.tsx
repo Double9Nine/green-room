@@ -534,12 +534,29 @@ export default function MatchResultsScreen() {
         const { data: { user } } = await supabase.auth.getUser()
 
         if (user) {
-          // Fetch real users from Supabase
-          const { data: candidates } = await supabase
-            .from('profiles')
-            .select('*')
-            .neq('id', user.id)
+          // 1. find everyone who plays this sport (per-sport level)
+          const { data: sportRows } = await supabase
+            .from('profile_sports')
+            .select('user_id, skill_level')
             .eq('sport', sportId)
+            .neq('user_id', user.id)
+
+          const levelByUser: Record<string, string> = {}
+          for (const r of sportRows ?? []) {
+            levelByUser[r.user_id] = r.skill_level
+          }
+          const candidateIds = Object.keys(levelByUser)
+
+          // 2. load shared profile info for those users
+          const { data: profileRows } = candidateIds.length > 0
+            ? await supabase.from('profiles').select('*').in('id', candidateIds)
+            : { data: [] as any[] }
+
+          // 3. use the sport-specific level as skill_level
+          const candidates = (profileRows ?? []).map((p: any) => ({
+            ...p,
+            skill_level: levelByUser[p.id] ?? p.skill_level,
+          }))
 
 
           if (candidates && candidates.length > 0) {
